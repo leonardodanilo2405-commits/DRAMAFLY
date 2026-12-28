@@ -21,3 +21,6 @@ Para publicar APKs que se puedan instalar encima de la versión anterior, config
 - `KEY_PASSWORD`
 
 Cuando estén configurados, Actions compila un APK firmado y publica la versión `v1.1.0` como GitHub Release. No compartas el archivo de firma ni sus contraseñas en el chat ni los subas al repositorio.
+
+
+La firma de publicación estable está configurada en GitHub Actions para generar APKs de actualización.
