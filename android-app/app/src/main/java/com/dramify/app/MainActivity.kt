@@ -22,6 +22,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,6 +101,9 @@ private fun DramifyApp(context: Context) {
     var darkMode by rememberSaveable { mutableStateOf(true) }
     var catalog by remember { mutableStateOf(dramas) }
     var catalogLoading by remember { mutableStateOf(true) }
+    var updateStatus by rememberSaveable { mutableStateOf("") }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    val appScope = rememberCoroutineScope()
     LaunchedEffect(Unit) { catalog = loadExpandedCatalog(dramas); catalogLoading = false }
 
     val bg = if (darkMode) Night else Color(0xFFF3F6FC)
@@ -155,7 +160,35 @@ private fun DramifyApp(context: Context) {
                             padding, fg, muted, panel, favorites.mapNotNull { id -> catalog.find { it.id == id } },
                             onOpen = { selectedDrama = it }, onFavorite = { toggleFavorite(favorites, prefs, it) }
                         )
-                        Tab.PROFILE -> ProfileScreen(padding, fg, muted, panel, darkMode, { darkMode = it })
+                        Tab.PROFILE -> ProfileScreen(
+                            padding, fg, muted, panel, darkMode, { darkMode = it },
+                            updateStatus = updateStatus, checkingUpdate = checkingUpdate,
+                            onCheckUpdate = {
+                                appScope.launch {
+                                    checkingUpdate = true
+                                    updateStatus = "Buscando una nueva versión…"
+                                    try {
+                                        val release = findDramifyUpdate()
+                                        if (release == null) {
+                                            updateStatus = "Aún no hay una versión publicada para actualizar."
+                                        } else if (!isNewerVersion(release.version, BuildConfig.VERSION_NAME)) {
+                                            updateStatus = "Ya tienes la versión más reciente."
+                                        } else if (!canInstallDramifyUpdates(context)) {
+                                            updateStatus = "Permite instalar actualizaciones de DRAMIFY y vuelve a tocar el botón."
+                                            openInstallPermissionSettings(context)
+                                        } else {
+                                            updateStatus = "Descargando DRAMIFY ${release.version}…"
+                                            downloadAndInstallDramify(context, release.apkUrl)
+                                            updateStatus = "Descarga lista. Confirma la instalación de Android."
+                                        }
+                                    } catch (e: Exception) {
+                                        updateStatus = "No se pudo buscar la actualización. Revisa tu conexión."
+                                    } finally {
+                                        checkingUpdate = false
+                                    }
+                                }
+                            }
+                        )
                     }
                 }
             }
@@ -432,7 +465,7 @@ private fun DramaDetail(drama: Drama, isFavorite: Boolean, onBack: () -> Unit, o
 }
 
 @Composable
-private fun ProfileScreen(padding: PaddingValues, fg: Color, muted: Color, panel: Color, darkMode: Boolean, onDarkMode: (Boolean) -> Unit) {
+private fun ProfileScreen(padding: PaddingValues, fg: Color, muted: Color, panel: Color, darkMode: Boolean, onDarkMode: (Boolean) -> Unit, updateStatus: String, checkingUpdate: Boolean, onCheckUpdate: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(padding).padding(22.dp)) {
         Text("Tu espacio", color = fg, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Text("Personaliza tu experiencia DRAMIFY.", color = muted, fontSize = 13.sp)
@@ -456,6 +489,22 @@ private fun ProfileScreen(padding: PaddingValues, fg: Color, muted: Color, panel
                 Text("Una experiencia más cinematográfica", color = muted, fontSize = 11.sp)
             }
             Switch(checked = darkMode, onCheckedChange = onDarkMode, colors = SwitchDefaults.colors(checkedThumbColor = Night, checkedTrackColor = Sky))
+        }
+        Spacer(Modifier.height(22.dp))
+        Text("ACTUALIZACIONES", color = Sky, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+        Spacer(Modifier.height(8.dp))
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(panel).padding(16.dp)) {
+            Text("Mantén DRAMIFY al día", color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(5.dp))
+            Text("Busca versiones nuevas y abre el instalador de Android sin tener que borrar la aplicación.", color = muted, fontSize = 11.sp, lineHeight = 17.sp)
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = onCheckUpdate, enabled = !checkingUpdate, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Sky, contentColor = Night)) {
+                Text(if (checkingUpdate) "Buscando…" else "Buscar actualizaciones", fontWeight = FontWeight.Bold)
+            }
+            if (updateStatus.isNotBlank()) {
+                Spacer(Modifier.height(9.dp))
+                Text(updateStatus, color = muted, fontSize = 11.sp, lineHeight = 16.sp)
+            }
         }
         Spacer(Modifier.height(22.dp))
         Text("ACERCA DE", color = Sky, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
