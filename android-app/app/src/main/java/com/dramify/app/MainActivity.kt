@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -100,11 +101,27 @@ private fun DramifyApp(context: Context) {
     var selectedFilter by rememberSaveable { mutableStateOf("Todos") }
     var darkMode by rememberSaveable { mutableStateOf(true) }
     var catalog by remember { mutableStateOf(dramas) }
+    var defaultCatalog by remember { mutableStateOf(dramas) }
     var catalogLoading by remember { mutableStateOf(true) }
     var updateStatus by rememberSaveable { mutableStateOf("") }
     var checkingUpdate by remember { mutableStateOf(false) }
     val appScope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { catalog = loadExpandedCatalog(dramas); catalogLoading = false }
+    LaunchedEffect(Unit) {
+        val loaded = loadExpandedCatalog(dramas)
+        defaultCatalog = loaded
+        catalog = loaded
+        catalogLoading = false
+    }
+    LaunchedEffect(query, defaultCatalog) {
+        val term = query.trim()
+        if (term.length < 2) {
+            catalog = defaultCatalog
+        } else {
+            delay(450)
+            val onlineResults = searchAsianDramas(term)
+            catalog = (defaultCatalog + onlineResults).distinctBy { it.id }
+        }
+    }
 
     val bg = if (darkMode) Night else Color(0xFFF3F6FC)
     val fg = if (darkMode) White else Color(0xFF1B2740)
@@ -514,7 +531,7 @@ private fun ProfileScreen(padding: PaddingValues, fg: Color, muted: Color, panel
             HorizontalDivider(color = muted.copy(alpha = .18f))
             Row { Text("Catálogo", color = muted, modifier = Modifier.weight(1f), fontSize = 13.sp); Text("Dramas asiáticos", color = fg, fontSize = 13.sp) }
             HorizontalDivider(color = muted.copy(alpha = .18f))
-            Text("DRAMIFY es un espacio para descubrir historias de Corea, China, Tailandia y Japón.", color = muted, fontSize = 12.sp, lineHeight = 18.sp)
+            Text("DRAMIFY es un espacio para descubrir historias de Corea, China, Tailandia y Japón. Catálogo e imágenes: TVmaze.", color = muted, fontSize = 12.sp, lineHeight = 18.sp)
         }
     }
 }
