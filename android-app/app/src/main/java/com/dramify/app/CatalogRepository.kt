@@ -109,7 +109,7 @@ suspend fun loadExpandedCatalog(base: List<Drama>): List<Drama> = withContext(Di
         } finally {
             connection?.disconnect()
         }
-        if (index < queries.lastIndex) delay(360)
+        if (index < queries.lastIndex) delay(520)
     }
 
     val enrichedBase = base.map { drama ->
