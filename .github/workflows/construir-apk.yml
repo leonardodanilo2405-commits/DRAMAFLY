@@ -73,19 +73,6 @@ jobs:
           fi
 
 
-      - name: Guardar fuentes para diagnosticar el inicio
-        uses: actions/upload-artifact@v4
-        with:
-          name: DRAMIFY-fuentes-diagnostico
-          path: |
-            source/DRAMIFY/app/src/main/**
-            source/DRAMIFY/build.gradle.kts
-            source/DRAMIFY/settings.gradle.kts
-            source/DRAMIFY/app/build.gradle.kts
-            source/DRAMIFY/gradle/**
-          if-no-files-found: error
-          retention-days: 2
-
       - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
