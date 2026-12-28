@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - 'DRAMIFY_etapa1.zip'
+      - 'README.md'
       - '.github/workflows/construir-apk.yml'
 
 permissions:
