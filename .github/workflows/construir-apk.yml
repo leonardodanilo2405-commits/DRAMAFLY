@@ -17,36 +17,35 @@ jobs:
       - name: Descargar repositorio
         uses: actions/checkout@v4
 
-      - name: Preparar proyecto
+      - name: Extraer y detectar proyecto Android
         shell: bash
         run: |
           set -euo pipefail
-          if [ ! -f DRAMIFY_etapa1.zip ]; then
-            echo "::error::No se encontró DRAMIFY_etapa1.zip en la raíz del repositorio."
-            exit 1
-          fi
+          test -f DRAMIFY_etapa1.zip || { echo "::error::No se encontró DRAMIFY_etapa1.zip"; exit 1; }
           mkdir -p source
           unzip -q DRAMIFY_etapa1.zip -d source
-          echo "Contenido principal del ZIP:"
-          find source -maxdepth 3 -type f | head -100
-          FLUTTER_FILE="$(find source -name pubspec.yaml -not -path '*/.dart_tool/*' -print -quit)"
-          GRADLE_FILE="$(find source -name gradlew -type f -print -quit)"
-          PACKAGE_FILE="$(find source -name package.json -type f -not -path '*/node_modules/*' -print -quit)"
-          if [ -n "$FLUTTER_FILE" ]; then
-            ROOT="$(dirname "$FLUTTER_FILE")"
-            echo "BUILD_KIND=flutter" >> "$GITHUB_ENV"
-          elif [ -n "$GRADLE_FILE" ]; then
-            ROOT="$(dirname "$GRADLE_FILE")"
-            echo "BUILD_KIND=gradle" >> "$GITHUB_ENV"
-          elif [ -n "$PACKAGE_FILE" ]; then
-            ROOT="$(dirname "$PACKAGE_FILE")"
-            echo "BUILD_KIND=node" >> "$GITHUB_ENV"
-          else
-            echo "::error::No se detectó pubspec.yaml, gradlew ni package.json. Revisa la estructura del ZIP."
+          echo "Archivos Gradle encontrados:"
+          find source -type f \( -name 'settings.gradle' -o -name 'settings.gradle.kts' -o -name 'build.gradle' -o -name 'build.gradle.kts' \) -print
+          SETTINGS="$(find source -type f \( -name 'settings.gradle' -o -name 'settings.gradle.kts' \) -print -quit)"
+          if [ -z "$SETTINGS" ]; then
+            echo "::error::No se encontró settings.gradle ni settings.gradle.kts dentro del ZIP."
             exit 1
           fi
-          echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
-          echo "Proyecto detectado: $ROOT"
+          ROOT="$(dirname "$SETTINGS")"
+          if [ ! -f "$ROOT/build.gradle" ] && [ ! -f "$ROOT/build.gradle.kts" ]; then
+            echo "::error::Se encontró settings.gradle, pero falta el build.gradle del proyecto en $ROOT."
+            exit 1
+          fi
+          echo "ANDROID_ROOT=$ROOT" >> "$GITHUB_ENV"
+          if [ -f "$ROOT/gradle/wrapper/gradle-wrapper.properties" ]; then
+            VERSION="$(sed -n 's#.*gradle-\([0-9][0-9.]*\)-\(all\|bin\)\.zip.*#\1#p' "$ROOT/gradle/wrapper/gradle-wrapper.properties" | head -1)"
+          else
+            VERSION=""
+          fi
+          if [ -z "$VERSION" ]; then VERSION="8.13"; fi
+          echo "GRADLE_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Proyecto Android detectado en: $ROOT"
+          echo "Versión Gradle para fallback: $VERSION"
 
       - name: Configurar Java
         uses: actions/setup-java@v4
@@ -54,60 +53,28 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configurar Flutter
-        if: env.BUILD_KIND == 'flutter'
-        uses: subosito/flutter-action@v2
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
-          channel: stable
+          gradle-version: ${{ env.GRADLE_VERSION }}
 
-      - name: Compilar Flutter
-        if: env.BUILD_KIND == 'flutter'
-        working-directory: ${{ env.PROJECT_ROOT }}
-        run: |
-          flutter pub get
-          flutter build apk --debug
-
-      - name: Instalar Node.js
-        if: env.BUILD_KIND == 'node'
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Preparar proyecto Node/Expo/Capacitor
-        if: env.BUILD_KIND == 'node'
-        working-directory: ${{ env.PROJECT_ROOT }}
+      - name: Compilar APK de depuración
         shell: bash
         run: |
           set -euo pipefail
-          if [ -f package-lock.json ]; then npm ci; else npm install; fi
-          if [ ! -d android ]; then
-            if npm ls expo >/dev/null 2>&1; then
-              npx expo prebuild --platform android --non-interactive
-            else
-              echo "::error::Es un proyecto Node, pero no contiene carpeta android ni se detectó Expo. Se necesita adaptar el proceso de compilación."
-              exit 1
-            fi
-          fi
-          echo "ANDROID_ROOT=$PWD/android" >> "$GITHUB_ENV"
-
-      - name: Compilar Android (Gradle)
-        if: env.BUILD_KIND == 'gradle' || env.BUILD_KIND == 'node'
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ "$BUILD_KIND" = "gradle" ]; then
-            ANDROID_ROOT="$PROJECT_ROOT"
-          fi
           cd "$ANDROID_ROOT"
-          chmod +x ./gradlew
-          ./gradlew assembleDebug
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew --no-daemon assembleDebug
+          else
+            echo "No hay gradlew; se usará Gradle instalado por la acción."
+            gradle --no-daemon assembleDebug
+          fi
 
       - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
           name: DRAMIFY-APK-debug
-          path: |
-            source/**/build/outputs/apk/debug/*.apk
-            source/**/android/app/build/outputs/apk/debug/*.apk
+          path: source/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
