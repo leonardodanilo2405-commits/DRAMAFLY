@@ -33,6 +33,10 @@ jobs:
             exit 1
           fi
           ROOT="$(dirname "$SETTINGS")"
+          if [ -d android-app ]; then
+            echo "Aplicando la versión de DRAMIFY mantenida en el repositorio..."
+            cp -a android-app/. "$ROOT/"
+          fi
           if [ ! -f "$ROOT/build.gradle" ] && [ ! -f "$ROOT/build.gradle.kts" ]; then
             echo "::error::Se encontró settings.gradle, pero falta el build.gradle del proyecto en $ROOT."
             exit 1
