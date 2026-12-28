@@ -510,7 +510,7 @@ private fun ProfileScreen(padding: PaddingValues, fg: Color, muted: Color, panel
         Text("ACERCA DE", color = Sky, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
         Spacer(Modifier.height(8.dp))
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(panel).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row { Text("Versión", color = muted, modifier = Modifier.weight(1f), fontSize = 13.sp); Text("1.0.0", color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+            Row { Text("Versión", color = muted, modifier = Modifier.weight(1f), fontSize = 13.sp); Text(BuildConfig.VERSION_NAME, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
             HorizontalDivider(color = muted.copy(alpha = .18f))
             Row { Text("Catálogo", color = muted, modifier = Modifier.weight(1f), fontSize = 13.sp); Text("Dramas asiáticos", color = fg, fontSize = 13.sp) }
             HorizontalDivider(color = muted.copy(alpha = .18f))
