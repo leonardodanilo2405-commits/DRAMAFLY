@@ -1,0 +1,113 @@
+name: Construir APK de DRAMIFY
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'DRAMIFY_etapa1.zip'
+      - '.github/workflows/construir-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Preparar proyecto
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f DRAMIFY_etapa1.zip ]; then
+            echo "::error::No se encontró DRAMIFY_etapa1.zip en la raíz del repositorio."
+            exit 1
+          fi
+          mkdir -p source
+          unzip -q DRAMIFY_etapa1.zip -d source
+          echo "Contenido principal del ZIP:"
+          find source -maxdepth 3 -type f | head -100
+          FLUTTER_FILE="$(find source -name pubspec.yaml -not -path '*/.dart_tool/*' -print -quit)"
+          GRADLE_FILE="$(find source -name gradlew -type f -print -quit)"
+          PACKAGE_FILE="$(find source -name package.json -type f -not -path '*/node_modules/*' -print -quit)"
+          if [ -n "$FLUTTER_FILE" ]; then
+            ROOT="$(dirname "$FLUTTER_FILE")"
+            echo "BUILD_KIND=flutter" >> "$GITHUB_ENV"
+          elif [ -n "$GRADLE_FILE" ]; then
+            ROOT="$(dirname "$GRADLE_FILE")"
+            echo "BUILD_KIND=gradle" >> "$GITHUB_ENV"
+          elif [ -n "$PACKAGE_FILE" ]; then
+            ROOT="$(dirname "$PACKAGE_FILE")"
+            echo "BUILD_KIND=node" >> "$GITHUB_ENV"
+          else
+            echo "::error::No se detectó pubspec.yaml, gradlew ni package.json. Revisa la estructura del ZIP."
+            exit 1
+          fi
+          echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
+          echo "Proyecto detectado: $ROOT"
+
+      - name: Configurar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configurar Flutter
+        if: env.BUILD_KIND == 'flutter'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Compilar Flutter
+        if: env.BUILD_KIND == 'flutter'
+        working-directory: ${{ env.PROJECT_ROOT }}
+        run: |
+          flutter pub get
+          flutter build apk --debug
+
+      - name: Instalar Node.js
+        if: env.BUILD_KIND == 'node'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Preparar proyecto Node/Expo/Capacitor
+        if: env.BUILD_KIND == 'node'
+        working-directory: ${{ env.PROJECT_ROOT }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          if [ ! -d android ]; then
+            if npm ls expo >/dev/null 2>&1; then
+              npx expo prebuild --platform android --non-interactive
+            else
+              echo "::error::Es un proyecto Node, pero no contiene carpeta android ni se detectó Expo. Se necesita adaptar el proceso de compilación."
+              exit 1
+            fi
+          fi
+          echo "ANDROID_ROOT=$PWD/android" >> "$GITHUB_ENV"
+
+      - name: Compilar Android (Gradle)
+        if: env.BUILD_KIND == 'gradle' || env.BUILD_KIND == 'node'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$BUILD_KIND" = "gradle" ]; then
+            ANDROID_ROOT="$PROJECT_ROOT"
+          fi
+          cd "$ANDROID_ROOT"
+          chmod +x ./gradlew
+          ./gradlew assembleDebug
+
+      - name: Guardar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: DRAMIFY-APK-debug
+          path: |
+            source/**/build/outputs/apk/debug/*.apk
+            source/**/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
