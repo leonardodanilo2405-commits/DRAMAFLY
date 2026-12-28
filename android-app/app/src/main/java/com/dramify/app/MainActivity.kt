@@ -27,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,7 +55,8 @@ data class Drama(
     val episodes: String,
     val synopsis: String,
     val tags: List<String>,
-    val colors: List<Color>
+    val colors: List<Color>,
+    val posterUrl: String? = null
 )
 
 private val dramas = listOf(
@@ -94,6 +97,9 @@ private fun DramifyApp(context: Context) {
     var query by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable { mutableStateOf("Todos") }
     var darkMode by rememberSaveable { mutableStateOf(true) }
+    var catalog by remember { mutableStateOf(dramas) }
+    var catalogLoading by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) { catalog = loadExpandedCatalog(dramas); catalogLoading = false }
 
     val bg = if (darkMode) Night else Color(0xFFF3F6FC)
     val fg = if (darkMode) White else Color(0xFF1B2740)
@@ -136,17 +142,17 @@ private fun DramifyApp(context: Context) {
                 ) { padding ->
                     when (selectedTab) {
                         Tab.HOME -> HomeScreen(
-                            padding, fg, muted, panel, favorites, onOpen = { selectedDrama = it },
+                            padding, fg, muted, panel, favorites, catalog, catalogLoading, onOpen = { selectedDrama = it },
                             onFavorite = { toggleFavorite(favorites, prefs, it) },
                             onExplore = { selectedTab = Tab.EXPLORE }
                         )
                         Tab.EXPLORE -> ExploreScreen(
-                            padding, fg, muted, panel, query, { query = it }, selectedFilter,
+                            padding, fg, muted, panel, catalog, query, { query = it }, selectedFilter,
                             { selectedFilter = it }, onOpen = { selectedDrama = it },
                             onFavorite = { toggleFavorite(favorites, prefs, it) }, favorites = favorites
                         )
                         Tab.SAVED -> SavedScreen(
-                            padding, fg, muted, panel, favorites.mapNotNull { id -> dramas.find { it.id == id } },
+                            padding, fg, muted, panel, favorites.mapNotNull { id -> catalog.find { it.id == id } },
                             onOpen = { selectedDrama = it }, onFavorite = { toggleFavorite(favorites, prefs, it) }
                         )
                         Tab.PROFILE -> ProfileScreen(padding, fg, muted, panel, darkMode, { darkMode = it })
@@ -165,7 +171,7 @@ private fun toggleFavorite(list: MutableList<Int>, prefs: android.content.Shared
 @Composable
 private fun HomeScreen(
     padding: PaddingValues, fg: Color, muted: Color, panel: Color, favorites: List<Int>,
-    onOpen: (Drama) -> Unit, onFavorite: (Int) -> Unit, onExplore: () -> Unit
+    catalog: List<Drama>, catalogLoading: Boolean, onOpen: (Drama) -> Unit, onFavorite: (Int) -> Unit, onExplore: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(padding),
@@ -186,15 +192,16 @@ private fun HomeScreen(
                 Spacer(Modifier.height(24.dp))
                 Text("Tu próximo universo", color = fg, fontSize = 27.sp, fontWeight = FontWeight.Bold, lineHeight = 32.sp)
                 Text("Historias que merecen quedarse contigo.", color = muted, fontSize = 13.sp)
+                if (catalogLoading) { Spacer(Modifier.height(8.dp)); Text("Preparando catálogo y portadas…", color = Sky, fontSize = 11.sp) }
             }
         }
         item {
-            FeaturedCard(drama = dramas[0], onClick = { onOpen(dramas[0]) })
+            if (catalog.isNotEmpty()) FeaturedCard(drama = catalog[0], onClick = { onOpen(catalog[0]) })
         }
         item {
             SectionHeader("Tendencias", "Lo que todos están viendo", fg, muted, onExplore)
             LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                items(dramas.take(6)) { drama ->
+                items(catalog.take(10)) { drama ->
                     PosterCard(drama, favorites.contains(drama.id), onClick = { onOpen(drama) }, onFavorite = { onFavorite(drama.id) }, width = 142.dp)
                 }
             }
@@ -202,7 +209,7 @@ private fun HomeScreen(
         item {
             SectionHeader("Romance para suspirar", "Historias que hacen latir el corazón", fg, muted, onExplore)
             LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                items(dramas.filter { it.tags.any { tag -> tag.contains("Romance") || tag == "BL" } }.take(6)) { drama ->
+                items(catalog.filter { it.tags.any { tag -> tag.contains("Romance", true) || tag == "BL" || it.genre.contains("Romance", true) } }.take(10)) { drama ->
                     PosterCard(drama, favorites.contains(drama.id), onClick = { onOpen(drama) }, onFavorite = { onFavorite(drama.id) }, width = 142.dp)
                 }
             }
@@ -210,7 +217,7 @@ private fun HomeScreen(
         item {
             SectionHeader("Para descubrir", "Un universo nuevo te espera", fg, muted, onExplore)
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                dramas.drop(6).take(3).forEach { DramaRow(it, favorites.contains(it.id), fg, muted, onOpen = { onOpen(it) }, onFavorite = { onFavorite(it.id) }) }
+                catalog.drop(6).take(5).forEach { DramaRow(it, favorites.contains(it.id), fg, muted, onOpen = { onOpen(it) }, onFavorite = { onFavorite(it.id) }) }
             }
         }
     }
@@ -223,6 +230,8 @@ private fun FeaturedCard(drama: Drama, onClick: () -> Unit) {
             .clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFF384C75), Color(0xFF242342), Color(0xFF8C79B8))))
             .clickable(onClick = onClick)
     ) {
+        if (drama.posterUrl != null) AsyncImage(model = drama.posterUrl, contentDescription = drama.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xFF11182B).copy(alpha = .94f), Color(0xFF11182B).copy(alpha = .55f), Color.Transparent))))
         Box(Modifier.align(Alignment.TopEnd).padding(18.dp).size(130.dp).clip(CircleShape).background(Color.White.copy(alpha = .07f)))
         Box(Modifier.align(Alignment.BottomEnd).padding(end = 32.dp, bottom = 26.dp).size(88.dp).clip(CircleShape).background(Color(0xFFB9DFFF).copy(alpha = .13f)))
         Column(Modifier.align(Alignment.CenterStart).padding(22.dp).fillMaxWidth(.75f)) {
@@ -261,6 +270,8 @@ private fun SectionHeader(title: String, subtitle: String, fg: Color, muted: Col
 private fun PosterCard(drama: Drama, favorite: Boolean, onClick: () -> Unit, onFavorite: () -> Unit, width: androidx.compose.ui.unit.Dp) {
     Column(Modifier.width(width)) {
         Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(drama.colors)).clickable(onClick = onClick)) {
+            if (drama.posterUrl != null) AsyncImage(model = drama.posterUrl, contentDescription = drama.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .03f), Color.Black.copy(alpha = .5f)))))
             Box(Modifier.align(Alignment.TopEnd).padding(9.dp).size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = .22f)).clickable(onClick = onFavorite), contentAlignment = Alignment.Center) {
                 Text(if (favorite) "♥" else "♡", color = if (favorite) Pink else Color.White, fontSize = 17.sp)
             }
@@ -277,11 +288,11 @@ private fun PosterCard(drama: Drama, favorite: Boolean, onClick: () -> Unit, onF
 
 @Composable
 private fun ExploreScreen(
-    padding: PaddingValues, fg: Color, muted: Color, panel: Color, query: String, onQuery: (String) -> Unit,
+    padding: PaddingValues, fg: Color, muted: Color, panel: Color, catalog: List<Drama>, query: String, onQuery: (String) -> Unit,
     filter: String, onFilter: (String) -> Unit, onOpen: (Drama) -> Unit, onFavorite: (Int) -> Unit, favorites: List<Int>
 ) {
     val filters = listOf("Todos", "Corea", "China", "Tailandia", "Japón", "BL", "Romance")
-    val results = dramas.filter { d ->
+    val results = catalog.filter { d ->
         val matchesQuery = query.isBlank() || listOf(d.title, d.originalTitle, d.country, d.genre, d.tags.joinToString()).any { it.contains(query, true) }
         val matchesFilter = when (filter) {
             "Corea" -> d.country == "Corea del Sur"
@@ -340,7 +351,8 @@ private fun DramaRow(
 ) {
     Row(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).clickable(onClick = onOpen).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(width = 76.dp, height = 94.dp).clip(RoundedCornerShape(13.dp)).background(Brush.linearGradient(drama.colors)), contentAlignment = Alignment.Center) {
-            Text(drama.title.split(" ").take(2).joinToString("\n"), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            if (drama.posterUrl != null) AsyncImage(model = drama.posterUrl, contentDescription = drama.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            else Text(drama.title.split(" ").take(2).joinToString("\n"), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
@@ -375,7 +387,8 @@ private fun DramaDetail(drama: Drama, isFavorite: Boolean, onBack: () -> Unit, o
     LazyColumn(Modifier.fillMaxSize().background(Night), contentPadding = PaddingValues(bottom = 36.dp)) {
         item {
             Box(Modifier.fillMaxWidth().height(330.dp).background(Brush.linearGradient(drama.colors))) {
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .02f), Night.copy(alpha = .96f)))))
+                if (drama.posterUrl != null) AsyncImage(model = drama.posterUrl, contentDescription = drama.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .04f), Night.copy(alpha = .96f)))))
                 Text("‹", Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = 38.dp).clip(CircleShape).background(Color.Black.copy(alpha = .28f)).clickable(onClick = onBack).padding(horizontal = 14.dp, vertical = 4.dp), color = Color.White, fontSize = 32.sp)
                 Column(Modifier.align(Alignment.BottomStart).padding(22.dp)) {
                     Text(drama.country.uppercase() + "  ·  " + drama.year, color = Sky, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
