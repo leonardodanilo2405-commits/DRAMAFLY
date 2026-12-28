@@ -6,10 +6,11 @@ on:
     paths:
       - 'DRAMIFY_etapa1.zip'
       - 'README.md'
+      - 'android-app/**'
       - '.github/workflows/construir-apk.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -76,6 +77,50 @@ jobs:
             gradle --no-daemon assembleDebug
           fi
 
+
+      - name: Preparar firma estable (si ya está configurada)
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/dramify-release.jks"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/dramify-release.jks" >> "$GITHUB_ENV"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "No hay firma estable configurada; se generará solamente el APK de prueba."
+          fi
+
+      - name: Compilar APK firmado para actualizaciones
+        if: steps.signing.outputs.enabled == 'true'
+        working-directory: ${{ env.ANDROID_ROOT }}
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Guardar APK firmado
+        if: steps.signing.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DRAMIFY-APK-release
+          path: source/**/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publicar versión para actualizaciones dentro de la app
+        if: steps.signing.outputs.enabled == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.1.0
+          name: DRAMIFY 1.1.0
+          files: source/**/build/outputs/apk/release/*.apk
+          generate_release_notes: true
+          make_latest: true
 
       - name: Guardar APK
         uses: actions/upload-artifact@v4
